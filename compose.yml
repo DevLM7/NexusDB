@@ -1,0 +1,23 @@
+services:
+  nexus:
+    build: .
+    ports:
+      - "127.0.0.1:${NEXUS_PORT:-7432}:7432"
+    environment:
+      NEXUS_DB: /data/main.nexus
+      NEXUS_BIND: 0.0.0.0:7432
+      NEXUS_DEV_INSECURE: "1"
+    volumes:
+      - nexus-data:/data
+    healthcheck:
+      test: ["CMD", "nexus", "server", "status"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    stop_grace_period: 15s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  nexus-data:

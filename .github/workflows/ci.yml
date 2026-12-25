@@ -1,0 +1,46 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  rust:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: cargo build --locked -p nexus
+      - run: npm ci --prefix sdk/javascript
+      - run: |
+          export NEXUS_BIND=127.0.0.1:17432 NEXUS_ADDRESS=127.0.0.1:17432 NEXUS_SDK_PORT=17432
+          target/debug/nexus server start "$RUNNER_TEMP/integration.nexus" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if target/debug/nexus server status; then break; fi
+            sleep 1
+          done
+          target/debug/nexus server status
+          python -m unittest discover -s sdk/python
+          npm test --prefix sdk/javascript
+      - run: docker compose up --build -d --wait
+      - run: docker compose exec -T nexus nexus query "SELECT 42" json
+      - if: always()
+        run: docker compose down
